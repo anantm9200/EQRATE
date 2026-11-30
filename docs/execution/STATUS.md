@@ -1,6 +1,6 @@
 # Status — resume point
 
-**Updated:** 2026-11-27 · **main:** after PR #31 · **Workspace:** `~/Projects/CREQOR`
+**Updated:** 2026-11-30 · **main:** 8f498ab (PRs #35, #36) · **Workspace:** `~/Projects/CREQOR`
 
 ## Live and verified in production
 - GLEIF publication 2026-11-27: 3,508,564 LEIs (= official, 0 rejected), 414,072 Indian; RR 2026-11-27 refreshed.
@@ -14,6 +14,11 @@
 - Production: accounts / engine / layout suites 46/46 after deploy.
 - PITR activation is automatic: `~/creqor-platform/bin/enable-pitr-after-import.sh` (DGX, nohup) waits for the REPEX import, restarts PostgreSQL with archive_mode=on and takes the first base backup. Log: `~/creqor-platform/data/logs/enable-pitr.log`.
 - CREQOR_MFA_KEY lives in `.env.dgx` only; keep a copy with your secrets (losing it disables TOTP codes; recovery codes still work).
+
+## DGX routing release (PRs #35, #36 — merged, deployed, verified 2026-11-30)
+- Every intelligence feature is served by the DGX engine: analyst (/v1/ask), identity/directory/featured/catalogue/coverage, assessment/forensic/portfolio/DCF, compare. Live GLEIF only as a labelled last resort when the engine is unreachable or an LEI is not yet indexed. SEC routes retired (410) per policy.
+- Saved browser assessments are analysed locally unless the user opts in to the private engine (session-only consent).
+- Migrations 011–012 applied. Production browser suite 177/177; engine status connected, AI reachable (qwen3.6-35b-a3b).
 
 ## Running
 - REPEX 2026-11-27 relay import (slow, ~1 M rows/h under load): `~/Projects/level2-refresh-20261127.log`. Stat counts refresh automatically at the end.
