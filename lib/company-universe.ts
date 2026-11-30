@@ -21,7 +21,10 @@ export function selectFeaturedEntity(name:string,results:LeiEntity[]):LeiEntity|
  const target=normalized(name);
  const matches=results.filter(x=>normalized(x.name)===target);
  if(!matches.length)return null;
+ // The legal entity itself, not one of its foreign branches (branches share the exact legal name).
+ const home=(e:LeiEntity)=>Number(e.category!=='BRANCH'&&(!e.jurisdiction||e.country===e.jurisdiction.slice(0,2)));
  return matches.sort((a,b)=>
+  home(b)-home(a)||
   Number(b.registrationStatus==='ISSUED')-Number(a.registrationStatus==='ISSUED')||
   Number(b.status==='ACTIVE')-Number(a.status==='ACTIVE')||
   b.lastUpdate.localeCompare(a.lastUpdate)||

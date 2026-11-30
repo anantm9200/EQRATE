@@ -88,23 +88,32 @@ const toCard=(e:LeiEntity):CompanyUniverseRecord=>({lei:e.lei,name:e.name,countr
  *  with ISSUED Indian entities (listed CIN first) from the same index. Nothing is generated. */
 export async function featuredEntities(db:Pool){
  const prefixes=FEATURED_ENTITY_NAMES.map(featuredPrefix);
- const candidates=await db.query<{k:number;source_payload:LeiEntity}>(
-  `SELECT p.k::int k,c.source_payload FROM unnest($1::text[]) WITH ORDINALITY p(prefix,k)
-   CROSS JOIN LATERAL (SELECT source_payload FROM public.cq_lei_catalogue
-    WHERE lower(legal_name) LIKE p.prefix ORDER BY (registration_status<>'ISSUED'),lower(legal_name),lei LIMIT 40) c`,[prefixes]);
+ // One query per name: a LIKE pattern bound as a plain parameter is planned with its value and
+ // uses the text_pattern_ops index; a pattern taken from unnest() forces a full scan per name.
+ const candidates={rows:[] as {k:number;source_payload:LeiEntity}[]};
+ for(const [i,prefix] of prefixes.entries()){
+  const r=await db.query<{source_payload:LeiEntity}>(`SELECT source_payload FROM public.cq_lei_catalogue
+   WHERE lower(legal_name) LIKE $1 ORDER BY (registration_status<>'ISSUED'),lower(legal_name),lei LIMIT 40`,[prefix]);
+  for(const row of r.rows)candidates.rows.push({k:i+1,source_payload:row.source_payload});
+ }
  const seen=new Set<string>(),records:CompanyUniverseRecord[]=[];
  FEATURED_ENTITY_NAMES.forEach((name,i)=>{
   const pick=selectFeaturedEntity(name,candidates.rows.filter(r=>r.k===i+1).map(r=>r.source_payload));
   if(pick&&!seen.has(pick.lei)){seen.add(pick.lei);records.push(toCard(pick));}
  });
  const resolved=records.length;
- if(records.length<FEATURED_UNIVERSE_LIMIT){
+ // Fill with ISSUED, ACTIVE Indian entities: listed CINs first, then the rest. Each step reads a
+ // bounded slice of the small India view by name, never sorting the whole catalogue (a single
+ // ordered query over all of it took >10 s and hit the engine's statement timeout).
+ for(const listed of [true,false]){
+  if(records.length>=FEATURED_UNIVERSE_LIMIT)break;
   const fill=await db.query<{source_payload:LeiEntity}>(
-   `SELECT c.source_payload FROM public.cq_lei_catalogue c
-    LEFT JOIN public.cq_india_entities i ON i.lei=c.lei
-    WHERE c.country_code='IN' AND c.registration_status='ISSUED' AND NOT (c.lei = ANY($1::text[]))
-    ORDER BY (i.cin_listing IS DISTINCT FROM 'L'),(c.entity_status<>'ACTIVE'),lower(c.legal_name),c.lei LIMIT $2`,
-   [[...seen],FEATURED_UNIVERSE_LIMIT-records.length]);
+   `SELECT c.source_payload FROM (
+     SELECT i.lei FROM public.cq_india_entities i
+     WHERE i.registration_status='ISSUED' AND ${listed?"i.cin_listing='L'":"i.cin_listing IS DISTINCT FROM 'L'"} AND NOT (i.lei = ANY($1::text[]))
+     ORDER BY lower(i.legal_name),i.lei LIMIT $2) x
+    JOIN public.cq_lei_catalogue c ON c.lei=x.lei AND c.entity_status='ACTIVE'
+    ORDER BY lower(c.legal_name),c.lei`,[[...seen],FEATURED_UNIVERSE_LIMIT-records.length]);
   for(const r of fill.rows)if(!seen.has(r.source_payload.lei)){seen.add(r.source_payload.lei);records.push(toCard(r.source_payload));}
  }
  return {records:records.slice(0,FEATURED_UNIVERSE_LIMIT),attempted:FEATURED_ENTITY_NAMES.length,resolved,origin:'private-index' as const};
