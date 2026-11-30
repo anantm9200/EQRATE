@@ -18,15 +18,18 @@ async function saveSample(page:Page){
  await page.getByRole('button',{name:'Save locally'}).click();
  await expect(page.getByRole('status')).toContainText(/saved locally/i);
 }
-function engineCalls(page:Page){
+/** Engine calls made by the page under test. A debounced request still leaving the previous page
+ *  (e.g. /workbench during navigation) is excluded by its referrer, so it cannot be miscounted. */
+function engineCalls(page:Page,from:RegExp){
  const calls:string[]=[];
- page.on('request',r=>{const p=new URL(r.url()).pathname;if(p.startsWith('/api/engine/intelligence/'))calls.push(p);});
+ page.on('request',r=>{const p=new URL(r.url()).pathname;
+  if(p.startsWith('/api/engine/intelligence/')&&from.test(r.headers()['referer']||''))calls.push(p);});
  return calls;
 }
 
 test('saved assessments stay in the browser on /intelligence until the user opts in to the private engine',async({page})=>{
  await saveSample(page);
- const calls=engineCalls(page);
+ const calls=engineCalls(page,/\/intelligence/);
  await page.goto('/intelligence');
  await expect(page.locator('.fi-portfolio-table tbody tr')).toHaveCount(1);
  await expect(page.locator('.fi-hub-source')).toContainText(/nothing is transmitted unless you choose/i);
@@ -45,7 +48,7 @@ test('saved assessments stay in the browser on /intelligence until the user opts
 
 test('research desk analyses locally by default and waits for current results before exporting the index',async({page})=>{
  await saveSample(page);
- const calls=engineCalls(page);
+ const calls=engineCalls(page,/\/desk/);
  const portfolio=hold();
  await page.route('**/api/engine/intelligence/portfolio',portfolio.handler);
  await page.goto('/desk');
