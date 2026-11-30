@@ -35,6 +35,12 @@ before(async()=>{
  await insert(lei('FIND00',1),'BETA LISTED INDUSTRIES LIMITED','IN','ISSUED',{registeredAs:'L12345MH2001PLC123456'});
  await insert(lei('FIND00',2),'ALPHA UNLISTED PRIVATE LIMITED','IN','ISSUED',{registeredAs:'U12345MH2001PTC123456'});
  await insert(lei('FIND00',3),'AARDVARK LAPSED LIMITED','IN','LAPSED',{registeredAs:'L12345MH2001PLC654321'});
+ // ISSUED but INACTIVE Indian entities that sort before every eligible one: more than the whole
+ // featured universe, so they would consume every fill slot if eligibility were applied after LIMIT.
+ for(let i=1;i<=40;i++)await insert(lei('FINA00',i),'AAA INACTIVE LISTED '+String(i).padStart(3,'0')+' LIMITED','IN','ISSUED',
+  {registeredAs:'L12345MH2001PLC'+String(700000+i)},'INACTIVE');
+ for(let i=1;i<=40;i++)await insert(lei('FINU00',i),'AAA INACTIVE UNLISTED '+String(i).padStart(3,'0')+' LIMITED','IN','ISSUED',
+  {registeredAs:'U12345MH2001PTC'+String(700000+i)},'INACTIVE');
  await owner.query('REFRESH MATERIALIZED VIEW public.cq_india_entities');
 });
 
@@ -60,6 +66,29 @@ test('directory: ISSUED first then name, 60 per page, exact totals and the lates
  assert.equal(p2.body.results[2].name,'AAA LAPSED FIXTURE 1');
  const seen=new Set([...p1.body.results,...p2.body.results].map((e:any)=>e.lei));
  assert.equal(seen.size,65,'pages neither overlap nor skip');
+});
+test('directory: unfiltered hasMore comes from the data, not a lagging maintained count',async()=>{
+ const prior=(await owner.query(`SELECT value FROM cq_stat_counts WHERE name='leiEntities'`)).rows[0];
+ const actual=Number((await owner.query('SELECT count(*) n FROM cq_lei_catalogue')).rows[0].n);
+ assert.ok(actual>61,'fixture holds more than one page');
+ // Simulate a count computed before an import added rows.
+ await owner.query(`INSERT INTO cq_stat_counts(name,value) VALUES ('leiEntities',5) ON CONFLICT (name) DO UPDATE SET value=5`);
+ try{
+  const p1=await get('/v1/directory');
+  assert.equal(p1.status,200);
+  assert.equal(p1.body.results.length,60);
+  assert.equal(p1.body.hasMore,true,'more rows exist even though the maintained count says 5');
+  assert.equal(p1.body.total,61,'a total proven stale is raised to at least offset + rows read');
+  // Other integration files insert a few catalogue rows concurrently; page 200 is beyond the data either way.
+  await owner.query(`UPDATE cq_stat_counts SET value=$1 WHERE name='leiEntities'`,[actual+20000]);
+  const kept=await get('/v1/directory?page=200');
+  assert.equal(kept.body.results.length,0);
+  assert.equal(kept.body.total,actual+20000,'the displayed maintained total is kept when not proven stale');
+  assert.equal(kept.body.hasMore,false,'a larger maintained count does not invent another page');
+ }finally{
+  if(prior)await owner.query(`UPDATE cq_stat_counts SET value=$1 WHERE name='leiEntities'`,[prior.value]);
+  else await owner.query(`DELETE FROM cq_stat_counts WHERE name='leiEntities'`);
+ }
 });
 test('directory: name prefix filter is literal and invalid parameters are rejected',async()=>{
  const q=await get('/v1/directory?q='+encodeURIComponent('zeta fixture 06')+'&country=ZZ');
@@ -87,6 +116,8 @@ test('featured: exact normalized names prefer ISSUED, then ISSUED Indian entitie
  assert.ok(fill.length>=2);
  assert.ok(fill.every((x:any)=>x.country==='IN'&&x.registrationStatus==='ISSUED'),'fill is ISSUED Indian entities only');
  assert.ok(!leis.includes(lei('FIND00',3)),'LAPSED entities are not used to fill');
+ assert.ok(fill.every((x:any)=>x.status==='ACTIVE'),'INACTIVE entities are not used to fill');
+ assert.ok(leis.includes(lei('FIND00',1))&&leis.includes(lei('FIND00',2)),'inactive rows sorting first do not consume the fill slots');
  assert.ok(leis.indexOf(lei('FIND00',1))<leis.indexOf(lei('FIND00',2)),'listed CIN before unlisted');
  assert.deepEqual(Object.keys(r.body.records[0]).sort(),['country','jurisdiction','lastUpdate','lei','name','registrationStatus','sourceUrl','status']);
 });

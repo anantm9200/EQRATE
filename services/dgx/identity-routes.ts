@@ -49,18 +49,23 @@ export async function directoryPage(db:Pool,f:DirectoryFilters){
  if(f.q){params.push(f.q.toLowerCase().replace(/[\\%_]/g,'\\$&')+'%');where.push('lower(legal_name) LIKE $'+params.length);}
  if(f.country){params.push(f.country);where.push('country_code = $'+params.length);}
  const filter=where.length?'WHERE '+where.join(' AND '):'';
+ const offset=(f.page-1)*DIRECTORY_PAGE_SIZE;
  const [rows,publication,total]=await Promise.all([
   db.query<{source_payload:LeiEntity}>(
    `SELECT source_payload FROM public.cq_lei_catalogue ${filter}
     ORDER BY (registration_status<>'ISSUED'),lower(legal_name),lei
-    LIMIT $${params.length+1} OFFSET $${params.length+2}`,[...params,DIRECTORY_PAGE_SIZE,(f.page-1)*DIRECTORY_PAGE_SIZE]),
+    LIMIT $${params.length+1} OFFSET $${params.length+2}`,[...params,DIRECTORY_PAGE_SIZE+1,offset]),
   goldenCopyPublication(db),
   directoryTotal(db,filter,params)
  ]);
- const results=rows.rows.map(r=>r.source_payload);
- const window=DIRECTORY_MAX_PAGE*DIRECTORY_PAGE_SIZE;
- return {results,total:total.n,totalIsLowerBound:total.lowerBound,page:f.page,pageSize:DIRECTORY_PAGE_SIZE,
-  hasMore:results.length===DIRECTORY_PAGE_SIZE&&f.page*DIRECTORY_PAGE_SIZE<Math.min(total.n,window),
+ // One extra row is read so "more" is proven by the data, never inferred from a maintained
+ // count that can lag behind an import in progress.
+ const extra=rows.rows.length>DIRECTORY_PAGE_SIZE;
+ const results=rows.rows.slice(0,DIRECTORY_PAGE_SIZE).map(r=>r.source_payload);
+ // A displayed total smaller than the rows already seen is stale: report at least what exists.
+ const totalN=Math.max(total.n,offset+rows.rows.length);
+ return {results,total:totalN,totalIsLowerBound:total.lowerBound,page:f.page,pageSize:DIRECTORY_PAGE_SIZE,
+  hasMore:extra&&f.page<DIRECTORY_MAX_PAGE,
   maxPage:DIRECTORY_MAX_PAGE,published:publication?.publishDate||'',source:'GLEIF' as const,origin:'private-index' as const,
   notice:'From the GLEIF Golden Copy imported to CREQOR’s private index. LEI coverage is not universal; this list does not establish share listing, sector, audited financials, market prices or ratings.'};
 }
@@ -111,6 +116,9 @@ export async function featuredEntities(db:Pool){
    `SELECT c.source_payload FROM (
      SELECT i.lei FROM public.cq_india_entities i
      WHERE i.registration_status='ISSUED' AND ${listed?"i.cin_listing='L'":"i.cin_listing IS DISTINCT FROM 'L'"} AND NOT (i.lei = ANY($1::text[]))
+      -- Eligibility is decided before LIMIT, so inactive rows never consume a slot. The probe is
+      -- a primary-key lookup per candidate read in name order, still bounded by the LIMIT.
+      AND EXISTS (SELECT 1 FROM public.cq_lei_catalogue a WHERE a.lei=i.lei AND a.entity_status='ACTIVE')
      ORDER BY lower(i.legal_name),i.lei LIMIT $2) x
     JOIN public.cq_lei_catalogue c ON c.lei=x.lei AND c.entity_status='ACTIVE'
     ORDER BY lower(c.legal_name),c.lei`,[[...seen],FEATURED_UNIVERSE_LIMIT-records.length]);

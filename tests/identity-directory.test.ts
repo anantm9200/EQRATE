@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {callDgxEngine,dgxEndpoint} from '../lib/dgx-gateway';
 import {directoryFilters,loadDirectory,loadIndexedDirectory,loadLeiRecord,engineLei,searchEntities,loadFeatured,
- LIVE_FALLBACK_NOTE,LIVE_DIRECTORY_MAX_PAGE} from '../lib/identity-directory';
+ LIVE_FALLBACK_NOTE,LIVE_NOT_INDEXED_NOTE,LIVE_DIRECTORY_MAX_PAGE} from '../lib/identity-directory';
 
 const LEI='5493001KJTIIGC8Y1R12';
 const entity={lei:LEI,name:'EXAMPLE INDUSTRIES LIMITED',country:'IN',jurisdiction:'IN',status:'ACTIVE',registrationStatus:'ISSUED',
@@ -85,21 +85,29 @@ test('a rejected request is not masked by a live fallback, and the indexed catal
   assert.equal(calls.some(isGleif),false);
  });
 });
-test('LEI records: engine first, a 404 is reported as not indexed, live only when unreachable',async()=>{
+test('LEI records: engine first; a 404 or an unreachable engine falls back to labelled live GLEIF',async()=>{
  await withEngine(true,()=>json({entity}),async calls=>{
   assert.deepEqual(await loadLeiRecord(LEI),{record:entity,origin:'private-index'});
   assert.equal(calls.some(isGleif),false);
  });
  await withEngine(true,u=>isEngine(u)?json({error:'LEI not in the private index'},404):json({data:gleifRecord}),async calls=>{
   assert.deepEqual(await engineLei(LEI),{kind:'missing'});
-  assert.deepEqual(await loadLeiRecord(LEI),{record:null,origin:'private-index'});
-  assert.equal(calls.some(isGleif),false);
+  const r=await loadLeiRecord(LEI);
+  assert.equal(r.origin,'live-gleif-fallback');
+  assert.equal(r.record?.lei,LEI);
+  assert.equal(r.note,LIVE_NOT_INDEXED_NOTE);
+  assert.deepEqual(calls.map(u=>u.hostname),['gw.example.com','gw.example.com','api.gleif.org']);
  });
  await withEngine(true,u=>isEngine(u)?json({error:'down'},502):json({data:gleifRecord}),async()=>{
   assert.deepEqual(await engineLei(LEI),{kind:'unreachable'});
   const r=await loadLeiRecord(LEI);
   assert.equal(r.origin,'live-gleif-fallback');
   assert.equal(r.record?.lei,LEI);
+  assert.equal(r.note,LIVE_FALLBACK_NOTE);
+ });
+ await withEngine(true,()=>json({data:gleifRecord}),async calls=>{
+  await assert.rejects(()=>loadLeiRecord('not-an-lei'),/INVALID_LEI/);
+  assert.equal(calls.length,0,'an invalid LEI is rejected (400) and never falls back');
  });
 });
 test('entity search maps only GLEIF identities from the engine and never invents fields',async()=>{

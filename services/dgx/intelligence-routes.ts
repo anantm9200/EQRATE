@@ -140,6 +140,7 @@ export function portfolioIntelligence(body:unknown){
  return {computedBy:COMPUTED_BY,methodology:METHODOLOGY.portfolio,
   portfolio:analyzePortfolio(list),summaries:list.map(a=>portfolioSummary(a,asOf))};
 }
+export const NON_FINITE_DCF='Inputs produce a valuation too large to compute (non-finite result); use realistic growth and discount rates.';
 const dcfKeys=['baseFreeCashFlow','annualGrowth','discountRate','terminalGrowth','forecastYears','netDebt','sharesOutstanding'] as const;
 /** POST /v1/valuation/dcf — a batch of DCF cases (a base case plus any sensitivity grid). */
 export function dcfValuation(body:unknown){
@@ -155,7 +156,14 @@ export function dcfValuation(body:unknown){
   const input:DcfInput={baseFreeCashFlow:n('baseFreeCashFlow'),annualGrowth:n('annualGrowth'),discountRate:n('discountRate'),
    terminalGrowth:n('terminalGrowth'),forecastYears:n('forecastYears'),netDebt:n('netDebt')};
   if(c.sharesOutstanding!==undefined)input.sharesOutstanding=n('sharesOutstanding');
-  try{return {ok:true as const,result:calculateDcf(input)};}
+  try{
+   const result=calculateDcf(input);
+   // Finite inputs can still overflow (e.g. extreme growth over 30 years): never report Infinity or NaN as a result.
+   const outputs=[result.enterpriseValue,result.equityValue,result.terminalValue,...result.projectedCashFlows,
+    ...(result.impliedPerShare===null?[]:[result.impliedPerShare])];
+   if(!outputs.every(Number.isFinite))return {ok:false as const,error:NON_FINITE_DCF};
+   return {ok:true as const,result};
+  }
   catch(e){return {ok:false as const,error:e instanceof Error?e.message:'Invalid inputs'};}
  });
  return {computedBy:COMPUTED_BY,methodology:METHODOLOGY.dcf,results};

@@ -8,6 +8,7 @@ import {getLEI,listLEIRecords,searchLEI,DIRECTORY_PAGE_SIZE,type LeiDirectoryPag
 import {getFeaturedCompanyUniverse,type CompanyUniverseRecord} from './company-universe';
 
 export const LIVE_FALLBACK_NOTE='Shown from the live GLEIF API because the private index was unavailable.';
+export const LIVE_NOT_INDEXED_NOTE='Shown from the live GLEIF API because this LEI is not yet in the private index.';
 /** Deepest directory page served by the private index (bounded offset of 60 × 200 rows). */
 export const ENGINE_DIRECTORY_MAX_PAGE=200;
 /** The live GLEIF API only pages through its first 10,000 records per filter. */
@@ -75,12 +76,15 @@ export async function searchEntities(q:string):Promise<{results:LeiEntity[];tota
  return {...await searchLEI(q),origin:'live-gleif-fallback'};
 }
 
-/** Single LEI record for the API: engine first; live GLEIF only when the engine is unreachable. */
-export async function loadLeiRecord(lei:string):Promise<{record:LeiEntity|null;origin:'private-index'|'live-gleif-fallback'}>{
+/** Single LEI record for the API: engine first; live GLEIF when the engine is unreachable or
+ *  does not hold the record (404: e.g. an LEI issued after the imported Golden Copy). A rejected
+ *  request (400) never falls back. */
+export async function loadLeiRecord(lei:string):Promise<{record:LeiEntity|null;origin:'private-index'|'live-gleif-fallback';note?:string}>{
+ if(!/^[A-Z0-9]{20}$/i.test(lei))throw new Error('INVALID_LEI');
  const r=await engineLei<{entity:LeiEntity}>(lei);
  if(r.kind==='ok')return {record:r.detail.entity,origin:'private-index'};
- if(r.kind==='missing')return {record:null,origin:'private-index'};
- return {record:await getLEI(lei),origin:'live-gleif-fallback'};
+ if(r.kind==='missing')return {record:await getLEI(lei),origin:'live-gleif-fallback',note:LIVE_NOT_INDEXED_NOTE};
+ return {record:await getLEI(lei),origin:'live-gleif-fallback',note:LIVE_FALLBACK_NOTE};
 }
 
 export async function loadFeatured():Promise<{records:CompanyUniverseRecord[];attempted:number;origin:'private-index'|'live-gleif-fallback'}>{

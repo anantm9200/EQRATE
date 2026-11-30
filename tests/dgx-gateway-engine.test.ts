@@ -27,6 +27,11 @@ test('ask validation bounds question and evidence; model links must appear in th
   {question:'valid question',evidence:'e'.repeat(12001)}])assert.throws(()=>validateAsk(bad),/^Error: BAD_/);
  assert.deepEqual(unverifiedUrls('See https://www.sec.gov/a.htm.','From https://www.sec.gov/a.htm'),[]);
  assert.deepEqual(unverifiedUrls('See https://invented.example/x','no links here'),['https://invented.example/x']);
+ // Complete tokens only: a cited URL that is a prefix of an evidence URL is not verified.
+ assert.deepEqual(unverifiedUrls('See https://reports.example/2025.','Draft at https://reports.example/2025-draft'),['https://reports.example/2025']);
+ assert.deepEqual(unverifiedUrls('See https://reports.example/2025','Draft at https://reports.example/2025-draft.'),['https://reports.example/2025']);
+ assert.deepEqual(unverifiedUrls('See https://reports.example/2025-draft','Draft at https://reports.example/2025-draft, final soon'),[]);
+ assert.deepEqual(unverifiedUrls('Per (https://reports.example/2025)','(https://reports.example/2025).'),[]);
 });
 test('website analyst route never calls an inference endpoint directly',()=>{
  const src=readFileSync('app/api/analyst/route.ts','utf8');

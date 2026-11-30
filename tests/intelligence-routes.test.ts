@@ -8,7 +8,7 @@ import {analyzePortfolio} from '../lib/portfolio-intelligence';
 import {portfolioSummary} from '../lib/intelligence-summary';
 import {calculateDcf} from '../lib/valuation';
 import {dgxEndpoint} from '../lib/dgx-gateway';
-import {assessmentIntelligence,forensicIntelligence,portfolioIntelligence,dcfValuation,validateAssessment,IntelligenceInputError,COMPUTED_BY,METHODOLOGY} from '../services/dgx/intelligence-routes';
+import {assessmentIntelligence,forensicIntelligence,portfolioIntelligence,dcfValuation,validateAssessment,IntelligenceInputError,COMPUTED_BY,METHODOLOGY,NON_FINITE_DCF} from '../services/dgx/intelligence-routes';
 
 /** What the browser actually sends: the assessment after a JSON round trip. */
 const wire=<T>(x:T):T=>JSON.parse(JSON.stringify(x));
@@ -74,6 +74,13 @@ test('DCF route returns the valuation library result or its exact error per case
   assert.deepEqual(out.results[i],expected,'case '+i);
  });
  assert.equal(out.results[3].ok,false,'a blank (null) input is reported as missing, as in the browser');
+});
+test('DCF route reports a non-finite (overflowing) result as a per-case error, not ok:true',()=>{
+ const base={baseFreeCashFlow:100,annualGrowth:.06,discountRate:.11,terminalGrowth:.03,forecastYears:5,netDebt:25};
+ const out=dcfValuation(wire({cases:[{...base,annualGrowth:1e20,forecastYears:30},base]}));
+ assert.deepEqual(out.results[0],{ok:false,error:NON_FINITE_DCF});
+ assert.equal(out.results[1].ok,true,'other cases in the batch are unaffected');
+ assert.doesNotThrow(()=>JSON.stringify(out));
 });
 test('strict validation rejects malformed or oversized input',()=>{
  const good=wire(listed());

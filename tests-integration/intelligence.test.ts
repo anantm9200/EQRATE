@@ -46,6 +46,11 @@ test('engine DCF batch matches the valuation library, including per-case errors'
  assert.equal(r.status,200);assert.equal(r.body.computedBy,'creqor-dgx-engine');
  assert.deepEqual(r.body.results[0],{ok:true,result:wire(calculateDcf(c))});
  assert.equal(r.body.results[1].ok,false);assert.match(r.body.results[1].error,/Discount rate must exceed terminal growth/);
+ const huge=await post('/v1/valuation/dcf',{cases:[{baseFreeCashFlow:100,annualGrowth:1e20,discountRate:.11,terminalGrowth:.03,forecastYears:30,netDebt:0},c]});
+ assert.equal(huge.status,200);
+ assert.equal(huge.body.results[0].ok,false,'an overflowing (non-finite) valuation is a per-case error');
+ assert.match(huge.body.results[0].error,/non-finite/);
+ assert.equal(huge.body.results[1].ok,true);
 });
 test('intelligence routes require the engine token, validate strictly and cap bodies at 250 KB',async()=>{
  assert.equal((await post('/v1/valuation/dcf',{cases:[]},false)).status,401);

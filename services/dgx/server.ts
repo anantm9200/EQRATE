@@ -418,9 +418,15 @@ export function validateAsk(data:unknown):{question:string;evidence:string}{
  if(evidence.length>12000)throw new Error('BAD_EVIDENCE');
  return {question,evidence};
 }
-/** URLs in model output that do not appear verbatim in the supplied evidence. */
+/** Complete URL tokens in text, with trailing sentence punctuation trimmed. */
+function urlTokens(text:string):string[]{
+ return (text.match(URL_RE)||[]).map(u=>u.replace(/[.,;:]+$/,'')).filter(Boolean);
+}
+/** URLs in model output that are not a complete URL token of the supplied evidence (a cited
+ *  URL that is only a prefix of an evidence URL, e.g. …/2025 vs …/2025-draft, is not verified). */
 export function unverifiedUrls(text:string,evidence:string):string[]{
- return [...new Set(text.match(URL_RE)||[])].filter(u=>!evidence.includes(u.replace(/[.,;:]+$/,'')));
+ const known=new Set(urlTokens(evidence));
+ return [...new Set(urlTokens(text))].filter(u=>!known.has(u));
 }
 /** Free-form analyst question: same loopback model path, citation guard, audit trail and
  *  deterministic fallback as entity research. Evidence is analyst-supplied and untrusted. */
