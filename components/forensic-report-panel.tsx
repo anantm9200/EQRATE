@@ -1,7 +1,9 @@
 'use client';
-import {useMemo,useState} from 'react';
+import {useState} from 'react';
 import type {Assessment} from '@/lib/assessment';
-import {runForensicIntelligence,type ForensicSignal,type SignalSeverity} from '@/lib/forensic-intelligence';
+import type {ForensicSignal,SignalSeverity} from '@/lib/forensic-intelligence';
+import {useForensicReport,type EngineMode} from '@/lib/use-engine';
+import EngineProvenance from '@/components/engine-provenance';
 
 const severityNames:Record<SignalSeverity,string>={critical:'BLOCKER',high:'HIGH PRIORITY',review:'REVIEW',info:'INFORMATION'};
 function secureCsv(s:string){const v=String(s||'');return '"'+(/^[=+@\-]/.test(v.trim())?"'"+v:v).replace(/"/g,'""')+'"';}
@@ -11,14 +13,16 @@ function download(text:string,filename:string,mime:string){
  window.setTimeout(()=>URL.revokeObjectURL(url),500);
 }
 function filename(s:string){return (s||'company').replace(/[^a-z0-9-_]/gi,'-').slice(0,45)||'company';}
-export default function ForensicReportPanel({assessment,compact=false}:{assessment:Assessment;compact?:boolean}){
+export default function ForensicReportPanel({assessment,compact=false,mode='engine'}:{assessment:Assessment;compact?:boolean;mode?:EngineMode}){
  const [filter,setFilter]=useState<'all'|SignalSeverity>('all');
  const [traceOpen,setTraceOpen]=useState(false);
  const [openSignals,setOpenSignals]=useState<string[]>([]);
- const report=useMemo(()=>runForensicIntelligence(assessment),[assessment]);
+ const forensic=useForensicReport(assessment,mode);
+ const report=forensic.value;
  const findings=filter==='all'?report.signals:report.signals.filter(x=>x.severity===filter);
  function exportReport(){
-  const payload={...report,exportedAt:new Date().toISOString(),disclaimer:'Unverified analyst input; not an independent rating or advice.'};
+  const payload={...report,// Provenance of the exported value itself (a retained engine result stays engine-computed while a recalculation is pending).
+  computedBy:forensic.origin==='engine'?'creqor-dgx-engine':'browser',methodology:forensic.methodology,provenance:forensic.valueLabel,inputsCurrent:forensic.current,exportedAt:new Date().toISOString(),disclaimer:'Unverified analyst input; not an independent rating or advice.'};
   download(JSON.stringify(payload,null,2),'CREQOR-'+filename(assessment.name)+'-forensic-review.json','application/json');
  }
  function exportIssues(){
@@ -31,6 +35,7 @@ export default function ForensicReportPanel({assessment,compact=false}:{assessme
    <div><span className="fi-kicker"><span className="fi-signal"/> DETERMINISTIC COMPANY INTELLIGENCE</span>
     <h3>Follow the evidence. Challenge the numbers.</h3>
     <p>Rules examine your current assessment, surface discrepancies and produce an investigation queue. No source link is treated as independently authenticated.</p>
+    <EngineProvenance view={forensic}/>
    </div>
    <div className="fi-report-tools">
     <button type="button" onClick={exportReport}>Export JSON ↗</button>

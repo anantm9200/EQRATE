@@ -73,3 +73,8 @@ test('featured discovery fills gaps only with official indexed source records',a
   assert.ok(result.records.every(x=>x.name.startsWith('Synthetic GLEIF Fixture ')));
  }finally{globalThis.fetch=old;}
 });
+test('featured selection picks the legal entity, not a foreign branch with the same name',()=>{
+ const branch={...entity('Tata Consultancy Services Limited','254900C9EP3HFDT6EN57'),country:'NO',jurisdiction:'IN',category:'BRANCH',lastUpdate:'2026-11-20'};
+ const home={...entity('TATA CONSULTANCY SERVICES LIMITED','335800ZJKU9GPQRE2U66'),country:'IN',jurisdiction:'IN',lastUpdate:'2026-07-09'};
+ assert.equal(selectFeaturedEntity('TATA CONSULTANCY SERVICES LIMITED',[branch,home])?.lei,'335800ZJKU9GPQRE2U66');
+});
