@@ -1,7 +1,7 @@
 'use client';
 import {useEffect,useMemo,useRef,useState} from 'react';
-import {usePortfolioIntelligence} from '@/lib/use-engine';
-import EngineProvenance from '@/components/engine-provenance';
+import {summaryFor,usePortfolioIntelligence} from '@/lib/use-engine';
+import EngineProvenance,{EngineConsent} from '@/components/engine-provenance';
 import Link from 'next/link';
 import {createAssessment,parseAssessment,type Assessment} from '@/lib/assessment';
 import ForensicReportPanel from '@/components/forensic-report-panel';
@@ -45,17 +45,22 @@ export default function ForensicIntelligenceHub(){
   }catch{if(items.length)setSelected(items[0]);}
   setReady(true);
  },[]);
- // Cross-company graph and per-record forensic summaries are computed by the private DGX engine.
- const intelligence=usePortfolioIntelligence(saved);
+ // Saved and imported records are analysed in this browser by default. They are sent to CREQOR's private
+ // engine only after the user explicitly opts in; the choice is kept in state for this session only.
+ const [engineConsent,setEngineConsent]=useState(false);
+ const mode=engineConsent?'engine':'local';
+ const intelligence=usePortfolioIntelligence(saved,mode);
  const graph=intelligence.value.portfolio;
- const portfolio=useMemo(()=>intelligence.value.summaries.map(s=>{
-  const item=saved.find(a=>a.id===s.id);
-  return {id:s.id,name:item?.name||'Untitled',critical:s.forensic.critical,high:s.forensic.high,coverage:s.forensic.coverage,referenced:s.forensic.sourceLinks,methods:s.forensic.calculableMethods};
- }),[intelligence.value,saved]);
+ const portfolio=useMemo(()=>{
+  const byId=new Map(intelligence.value.summaries.map(s=>[s.id,s]));
+  // Only rows whose summary was computed from exactly the record now saved (same id and inputs).
+  return saved.flatMap(item=>{const s=summaryFor(intelligence.value,byId,item);return s?[{s,item}]:[];}).map(({s,item})=>({
+  id:s.id,name:item.name||'Untitled',critical:s.forensic.critical,high:s.forensic.high,coverage:s.forensic.coverage,referenced:s.forensic.sourceLinks,methods:s.forensic.calculableMethods}));
+ },[intelligence.value,saved]);
  async function importFile(f:File|undefined){
   if(!f)return;
   if(f.size>1024*1024){setMessage('Import limited to 1 MB.');return;}
-  try{const a=parseAssessment(JSON.parse(await f.text()));setSelected(a);setMessage('Imported into this session for screening. Nothing was uploaded to a server.');}
+  try{const a=parseAssessment(JSON.parse(await f.text()));setSelected(a);setMessage(engineConsent?'Imported into this session. It is analysed on CREQOR’s private engine, which does not store it.':'Imported into this session for screening in this browser. Nothing was uploaded to a server.');}
   catch(e){setMessage('Import rejected: '+(e instanceof Error?e.message:'Invalid file'));}
   if(file.current)file.current.value='';
  }
@@ -69,7 +74,7 @@ export default function ForensicIntelligenceHub(){
  }
  return <div className="fi-hub">
   <div className="fi-hub-intro"><span className="fi-kicker"><span className="fi-signal"/> INTELLIGENCE ENGINE / V1 OPERATIONAL</span><h2>Your company investigation console.</h2><p>Screen your assessments for traceability gaps, suspect input relationships, stale references and valuation disagreement. Each signal links to an explanation and a next action.</p></div>
-  <div className="fi-hub-source"><span><span className="fi-signal"/> PRIVATE, LOCAL-FIRST REVIEW</span><p>Existing saved assessments are read from this browser; no private documents are transmitted. The optional example contains synthetic figures only.</p></div>
+  <div className="fi-hub-source"><span><span className="fi-signal"/> PRIVATE, LOCAL-FIRST REVIEW</span><p>Saved assessments are read from and analysed in this browser; nothing is transmitted unless you choose to analyse on CREQOR’s private engine below. The optional example contains synthetic figures only.</p><EngineConsent enabled={engineConsent} onChange={setEngineConsent}/></div>
   <div className="fi-hub-actions">
    <label className="fi-selector">ASSESSMENT TO INVESTIGATE<select aria-label="Choose assessment for intelligence review" value={selected?.id||''} onChange={e=>{const a=saved.find(x=>x.id===e.target.value);if(a)setSelected(a);}}>
     <option value="" disabled>Select a saved company</option>
@@ -82,7 +87,7 @@ export default function ForensicIntelligenceHub(){
    {selected&&<button type="button" className="fi-hub-primary" onClick={openDraft}>Open in workbench ↗</button>}
   </div>
   {message&&<div className="fi-notice" role="status">{message}<button type="button" onClick={()=>setMessage('')} aria-label="Dismiss intelligence message">×</button></div>}
-  {!ready?<p className="fi-hub-loading" role="status">Loading locally saved assessments…</p>:selected?<ForensicReportPanel key={selected.id} assessment={selected}/>:<div className="fi-no-assessment"><span>◇</span><h3>Start with a real assessment—or a synthetic example.</h3><p>You can create a company analysis in the valuation workbench, return here for deterministic intelligence screening, or import a previously exported JSON file.</p><div><Link href="/workbench">Create assessment ↗</Link><button type="button" onClick={()=>setSelected(sample())}>Explore example ↗</button></div></div>}
+  {!ready?<p className="fi-hub-loading" role="status">Loading locally saved assessments…</p>:selected?<ForensicReportPanel key={selected.id} assessment={selected} mode={mode}/>:<div className="fi-no-assessment"><span>◇</span><h3>Start with a real assessment—or a synthetic example.</h3><p>You can create a company analysis in the valuation workbench, return here for deterministic intelligence screening, or import a previously exported JSON file.</p><div><Link href="/workbench">Create assessment ↗</Link><button type="button" onClick={()=>setSelected(sample())}>Explore example ↗</button></div></div>}
   {saved.length>1&&<section className="fi-portfolio" aria-label="Cross-company intelligence">
    <div className="fi-portfolio-head"><span className="fi-kicker">CROSS-COMPANY INTELLIGENCE / V1</span><h3>Relationships worth investigating.</h3><p>Compare locally saved assessments for reused evidence, overlapping identities and material changes. These are research leads—not verified affiliations or ratings.</p><EngineProvenance view={intelligence}/></div>
    <div className="fi-portfolio-table"><table><thead><tr><th scope="col">Signal</th><th scope="col">Companies</th><th scope="col">Reason and next step</th><th scope="col">Priority</th></tr></thead><tbody>

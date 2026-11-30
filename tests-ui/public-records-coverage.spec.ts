@@ -32,10 +32,12 @@ test('coverage figures come from the private engine, never from a website-side G
  const body=await res.json();
  expect(body.source).toBe('GLEIF');
  if(!body.locallyIndexedOperational){
-  // Without the engine there is no publication metadata to report; nothing is fetched or estimated.
-  expect(body.referenceRecords).toBeNull();
-  expect(body.asOf).toBeNull();
+  // Not operational: nothing is indexed locally. The engine may still report Golden Copy metadata while
+  // counts are pending, so values may be present — but only as engine-reported numbers/strings, never invented.
   expect(body.locallyIndexed).toBe(0);
+  expect(body.referenceRecords===null||body.referenceRecords===undefined||(typeof body.referenceRecords==='number'&&Number.isFinite(body.referenceRecords)&&body.referenceRecords>=0)).toBe(true);
+  expect(body.asOf===null||body.asOf===undefined||typeof body.asOf==='string').toBe(true);
+  expect(body.indexLocation??null).toBeNull();
  }else{
   expect(body.indexLocation).toBe('private-engine');
   expect(body.locallyIndexed).toBeGreaterThan(0);

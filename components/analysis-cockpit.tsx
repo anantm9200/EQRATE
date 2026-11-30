@@ -3,7 +3,7 @@ import {useState} from 'react';
 import {formatMillions,type Assessment,type NumberKey} from '@/lib/assessment';
 import type {Scenario} from '@/lib/research-intelligence';
 import {useAssessmentIntelligence} from '@/lib/use-engine';
-import EngineProvenance from '@/components/engine-provenance';
+import EngineProvenance,{RecalcHint} from '@/components/engine-provenance';
 import ForensicReportPanel from '@/components/forensic-report-panel';
 
 type Props={
@@ -37,6 +37,7 @@ export default function AnalysisCockpit({assessment,onChangeInputs,onOpenEvidenc
  const activeCell=selected||{value:sensitivity.baseValue,wacc:assessment.fields.discountPct??0,terminal:assessment.fields.terminalPct??0};
  function applyScenario(s:Scenario){
   if(s.value===null){setFeedback(s.reason||'This case cannot be calculated.');return;}
+  if(!intelligence.current){setFeedback('Recalculating… apply a scenario once it matches your inputs.');return;}
   if(!window.confirm('Apply the '+s.name.toLowerCase()+' growth, discount and terminal assumptions to the current draft? You can edit them again in Valuation.'))return;
   onChangeInputs({growthPct:s.growthPct,discountPct:s.discountPct,terminalPct:s.terminalPct});
   setSelected(null);setFeedback(s.name+' assumptions applied to the draft. Recalculate and save the assessment when ready.');
@@ -87,7 +88,8 @@ export default function AnalysisCockpit({assessment,onChangeInputs,onOpenEvidenc
     <label>Growth shift (pp)<select value={growthShift} onChange={e=>setGrowthShift(Number(e.target.value))}>{[1,2,3,5].map(v=><option key={v} value={v}>{v}</option>)}</select></label>
     <label>WACC shift (pp)<select value={discountShift} onChange={e=>setDiscountShift(Number(e.target.value))}>{[.5,1,2,3].map(v=><option key={v} value={v}>{v}</option>)}</select></label>
    </div></div>
-   <div className="ic-scenarios">{scenarios.map(s=><article key={s.id} className={'ic-scenario ic-scenario-'+s.id}><div className="ic-scenario-head"><span>{s.name.toUpperCase()}</span><span>{s.value===null?'NOT CALCULABLE':'CALCULATED'}</span></div><strong>{fmt(s.value,assessment.currency)}</strong><p>{s.value===null?s.reason:signedPct(s.value,scenarios[1].value)}</p><div className="ic-scenario-spec"><span>Growth {s.growthPct.toFixed(2)}%</span><span>WACC {s.discountPct.toFixed(2)}%</span><span>Terminal {s.terminalPct.toFixed(2)}%</span></div><button className="wk-button wk-outline" type="button" disabled={s.value===null} onClick={()=>applyScenario(s)}>Apply to draft ↗</button></article>)}</div>
+   <div className="ic-scenarios">{scenarios.map(s=><article key={s.id} className={'ic-scenario ic-scenario-'+s.id}><div className="ic-scenario-head"><span>{s.name.toUpperCase()}</span><span>{s.value===null?'NOT CALCULABLE':'CALCULATED'}</span></div><strong>{fmt(s.value,assessment.currency)}</strong><p>{s.value===null?s.reason:signedPct(s.value,scenarios[1].value)}</p><div className="ic-scenario-spec"><span>Growth {s.growthPct.toFixed(2)}%</span><span>WACC {s.discountPct.toFixed(2)}%</span><span>Terminal {s.terminalPct.toFixed(2)}%</span></div><button className="wk-button wk-outline" type="button" disabled={s.value===null||!intelligence.current} onClick={()=>applyScenario(s)}>Apply to draft ↗</button></article>)}</div>
+   <RecalcHint current={intelligence.current}/>
   </section>
   <section className="ic-block">
    <div className="ic-section-title"><div><span className="wk-label">03 / METHOD COMPARISON</span><h4>Where do valuation methods disagree?</h4><p>Method estimates are shown in the current assessment currency. Bars indicate absolute magnitude; signs remain in the numerical values.</p></div></div>

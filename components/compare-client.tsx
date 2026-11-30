@@ -80,21 +80,31 @@ function AvailabilityNote({pick,a}:{pick:Pick|null;a:Availability|null}){
 export default function CompareClient(){
  const [a,setA]=useState<Pick|null>(null);const [b,setB]=useState<Pick|null>(null);
  const availA=useAvailability(a),availB=useAvailability(b);
- const [result,setResult]=useState<Comparison|null>(null);const [busy,setBusy]=useState(false);const [error,setError]=useState('');
- useEffect(()=>{setResult(null);setError('');},[a,b]);
+ // Every request, result and error is tagged with the LEIs it was started for; anything whose tag no
+ // longer matches the current selection (selection changed while pending) is ignored.
+ const tag=(a?.lei||'')+'|'+(b?.lei||'');
+ const [result,setResult]=useState<{tag:string;data:Comparison}|null>(null);
+ const [pending,setPending]=useState<string|null>(null);
+ const [error,setError]=useState<{tag:string;message:string}|null>(null);
+ useEffect(()=>{setResult(null);setError(null);},[a,b]);
  async function compare(e:React.FormEvent){
-  e.preventDefault();setError('');setResult(null);
-  if(!a||!b){setError('Choose two companies from the search results.');return;}
-  if(a.lei===b.lei){setError('Choose two different companies.');return;}
-  setBusy(true);
+  e.preventDefault();setError(null);setResult(null);
+  if(!a||!b){setError({tag,message:'Choose two companies from the search results.'});return;}
+  if(a.lei===b.lei){setError({tag,message:'Choose two different companies.'});return;}
+  const leis:[string,string]=[a.lei,b.lei];
+  const started=leis.join('|');
+  setPending(started);
   try{
-   const r=await fetch('/api/engine/compare',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({leis:[a.lei,b.lei]}),cache:'no-store'});
+   const r=await fetch('/api/engine/compare',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({leis}),cache:'no-store'});
    const d=await r.json().catch(()=>({}));
    if(!r.ok)throw new Error(d.error||'Comparison unavailable.');
-   setResult(d as Comparison);
-  }catch(err){setError(err instanceof Error?err.message:'Comparison unavailable.');}
-  finally{setBusy(false);}
+   setResult({tag:started,data:d as Comparison});
+  }catch(err){setError({tag:started,message:err instanceof Error?err.message:'Comparison unavailable.'});}
+  finally{setPending(p=>p===started?null:p);}
  }
+ const busy=pending===tag;
+ const shown=result&&result.tag===tag?result.data:null;
+ const shownError=error&&error.tag===tag?error.message:'';
  return <>
   <div className="panel"><span className="micro-label">PRIVATE ENGINE / REVIEWED ANNUAL REPORTS</span><h3>Choose two companies.</h3>
    <p style={{marginBottom:24}}>Search by company name or LEI. CREQOR compares figures extracted from annual reports and reviewed before use, aligned by fiscal year. Anything not reported stays marked as not reported.</p>
@@ -105,9 +115,9 @@ export default function CompareClient(){
     </div>
     <button className="primary-button" type="submit" disabled={busy||!a||!b} style={{marginTop:20}}>{busy?'Comparing…':'Compare companies ↗'}</button>
    </form>
-   {error&&<div className="notice warning" role="alert" style={{marginTop:19}}>{error}</div>}
+   {shownError&&<div className="notice warning" role="alert" style={{marginTop:19}}>{shownError}</div>}
   </div>
-  {result&&<ComparisonView r={result}/>}
+  {shown&&<ComparisonView r={shown}/>}
  </>;
 }
 
