@@ -2,7 +2,7 @@
 import {useState} from 'react';
 import type {Assessment} from '@/lib/assessment';
 import type {ForensicSignal,SignalSeverity} from '@/lib/forensic-intelligence';
-import {useForensicReport} from '@/lib/use-engine';
+import {useForensicReport,type EngineMode} from '@/lib/use-engine';
 import EngineProvenance from '@/components/engine-provenance';
 
 const severityNames:Record<SignalSeverity,string>={critical:'BLOCKER',high:'HIGH PRIORITY',review:'REVIEW',info:'INFORMATION'};
@@ -13,15 +13,16 @@ function download(text:string,filename:string,mime:string){
  window.setTimeout(()=>URL.revokeObjectURL(url),500);
 }
 function filename(s:string){return (s||'company').replace(/[^a-z0-9-_]/gi,'-').slice(0,45)||'company';}
-export default function ForensicReportPanel({assessment,compact=false}:{assessment:Assessment;compact?:boolean}){
+export default function ForensicReportPanel({assessment,compact=false,mode='engine'}:{assessment:Assessment;compact?:boolean;mode?:EngineMode}){
  const [filter,setFilter]=useState<'all'|SignalSeverity>('all');
  const [traceOpen,setTraceOpen]=useState(false);
  const [openSignals,setOpenSignals]=useState<string[]>([]);
- const forensic=useForensicReport(assessment);
+ const forensic=useForensicReport(assessment,mode);
  const report=forensic.value;
  const findings=filter==='all'?report.signals:report.signals.filter(x=>x.severity===filter);
  function exportReport(){
-  const payload={...report,computedBy:forensic.source==='engine'?'creqor-dgx-engine':'browser-fallback',exportedAt:new Date().toISOString(),disclaimer:'Unverified analyst input; not an independent rating or advice.'};
+  const payload={...report,// Provenance of the exported value itself (a retained engine result stays engine-computed while a recalculation is pending).
+  computedBy:forensic.origin==='engine'?'creqor-dgx-engine':'browser',methodology:forensic.methodology,provenance:forensic.valueLabel,inputsCurrent:forensic.current,exportedAt:new Date().toISOString(),disclaimer:'Unverified analyst input; not an independent rating or advice.'};
   download(JSON.stringify(payload,null,2),'CREQOR-'+filename(assessment.name)+'-forensic-review.json','application/json');
  }
  function exportIssues(){

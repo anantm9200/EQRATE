@@ -19,8 +19,13 @@ export default async function Catalogue({searchParams}:{
  let initial:LeiDirectoryPage|null=null;
  let initialError='';
  if(status.status==='ready'){
-  try{initial=await loadIndexedDirectory(directoryFilters({q:q.length===1?'':q,country:/^[A-Z]{2}$/.test(country)?country:'',page:1}));}
-  catch{initialError='The indexed catalogue could not complete this search; retry or use the company directory.';}
+  // Same rule as /directory: a one-character name search is rejected with the minimum-query message
+  // rather than silently showing unfiltered results under that query.
+  if(q.length===1)initialError='Enter at least two letters to search by name.';
+  else{
+   try{initial=await loadIndexedDirectory(directoryFilters({q,country:/^[A-Z]{2}$/.test(country)?country:'',page:1}));}
+   catch{initialError='The indexed catalogue could not complete this search; retry or use the company directory.';}
+  }
  }
  const fmt=(n:number)=>new Intl.NumberFormat('en-US').format(n);
  const publication=status.goldenCopy;

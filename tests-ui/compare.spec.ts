@@ -1,4 +1,4 @@
-import {test,expect,type Page} from '@playwright/test';
+import {test,expect,type Page,type Route} from '@playwright/test';
 
 const A='5493009CMPAAAAAAAA11',B='5493009CMPBBBBBBBB22';
 const records=[
@@ -75,6 +75,48 @@ test('compare renders aligned fiscal years with reported, computed and not-repor
  await expect(result.locator('td[data-status="reported"]').first()).toContainText('p. 101');
  await expect(result.getByRole('link',{name:/COMPARE ALPHA LIMITED/}).first()).toHaveAttribute('href','/lei/'+A);
  await expect(result).toContainText(/1 reported figure is not reported/);
+});
+
+async function startHeldComparison(page:Page){
+ await mockSearch(page);
+ await page.route('**/api/engine/lei/*/financials',r=>r.fulfill({status:200,contentType:'application/json',
+  body:JSON.stringify(unavailable(r.request().url().split('/').at(-2)!))}));
+ const pending:Route[]=[];
+ await page.route('**/api/engine/compare',r=>{pending.push(r);});
+ await page.goto('/compare');
+ await pick(page,'compare-a','alpha','COMPARE ALPHA');
+ await pick(page,'compare-b','beta','COMPARE BETA');
+ await page.getByRole('button',{name:/Compare companies/}).click();
+ await expect(page.getByRole('button',{name:/Comparing…/})).toBeVisible();
+ await expect.poll(()=>pending.length).toBe(1);
+ // The selection changes while the request for [A,B] is still in flight.
+ await page.locator('#compare-b').getByRole('button',{name:'Change'}).click();
+ await expect(page.getByRole('button',{name:/Compare companies/})).toBeDisabled();
+ return pending[0];
+}
+
+test('a comparison result for a superseded selection is ignored',async({page})=>{
+ const route=await startHeldComparison(page);
+ await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({
+  asOf:'2026-11-28T00:00:00Z',leis:[A,B],comparable:false,fiscalYears:[],metrics:[],gaps:[],caveats:[],
+  companies:[{lei:A,name:'COMPARE ALPHA LIMITED',country:'IN',available:false,fiscalYears:[]},{lei:B,name:'COMPARE BETA LIMITED',country:'IN',available:false,fiscalYears:[]}],
+  note:'Stale reply for the previous selection.'})});
+ await page.waitForTimeout(400);
+ await expect(page.getByTestId('compare-empty')).toHaveCount(0);
+ await expect(page.getByTestId('compare-result')).toHaveCount(0);
+ await expect(page.getByText('Stale reply for the previous selection.')).toHaveCount(0);
+ // Picking a new company B starts fresh: nothing from the old request leaks in.
+ await pick(page,'compare-b','beta','COMPARE BETA');
+ await expect(page.getByRole('button',{name:/Compare companies/})).toBeEnabled();
+ await expect(page.getByTestId('compare-empty')).toHaveCount(0);
+});
+
+test('an error for a superseded comparison is not shown against the new selection',async({page})=>{
+ const route=await startHeldComparison(page);
+ await route.fulfill({status:502,contentType:'application/json',body:JSON.stringify({error:'Stale error for the previous selection.'})});
+ await page.waitForTimeout(400);
+ await expect(page.locator('.notice[role="alert"]')).toHaveCount(0);
+ await expect(page.getByText('Stale error for the previous selection.')).toHaveCount(0);
 });
 
 test('former SEC routes are gone and the SEC company page redirects to the directory',async({page})=>{

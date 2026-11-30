@@ -74,7 +74,8 @@ export default function StatusPage(){
   {name:'Private DGX model inference',
    active:engine?.connected===true&&engine.ai?.configured===true&&engine.ai?.reachable===true,
    value:!engine?.connected?'Not connected':engine.ai?.configured&&engine.ai.reachable?'Private model responding':
-    engine.ai?.configured?'Model configured · not reachable':'AI disabled · deterministic answers only',
+    engine.ai?.configured?'Model configured · not reachable':
+    engine.ai?.configured===false?'AI disabled · deterministic answers only':'AI status not reported',
    detail:'vLLM inference on loopback-bound ports of the private DGX, reached only through the authenticated engine. Entity research and the analyst desk both use it; when it is unavailable they return deterministic, non-fabricated fallbacks.'},
   {name:'Global market prices and published ratings',active:false,value:'Not connected',detail:'Licensed market data, identity resolution, methodology calibration and regulatory review remain required.'}
  ];

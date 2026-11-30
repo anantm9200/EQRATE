@@ -2,7 +2,7 @@
 import {useEffect,useRef,useState} from 'react';
 import Link from 'next/link';
 import AnalysisCockpit from '@/components/analysis-cockpit';
-import EngineProvenance from '@/components/engine-provenance';
+import EngineProvenance,{RecalcHint} from '@/components/engine-provenance';
 import {useAssessmentIntelligence} from '@/lib/use-engine';
 import {createAssessment,formatMillions,formatPerShare,parseAssessment,methodNames,methodUnits,numberKeys,ratingCategories,ratingNames,ratingWeights,type Assessment,type Evidence,type FinancialInputs,type Method,type NumberKey,type ClaimType,type SourceKind} from '@/lib/assessment';
 
@@ -106,6 +106,8 @@ export default function AssessmentWorkbench(){
  const intelligence=useAssessmentIntelligence(assessment);
  const results=intelligence.value.result;
  const readiness=intelligence.value.review;
+ // Exports and printing would attribute a retained (stale) result to the current inputs; wait until it matches.
+ const resultCurrent=intelligence.current;
  const hasName=assessment.name.trim().length>0;
  const meaningfulEvidence=assessment.evidence.filter(s=>s.title.trim()&&s.url.trim()&&s.asOf.trim()).length;
  function updateTop<K extends keyof Assessment>(key:K,value:Assessment[K]){
@@ -191,6 +193,7 @@ export default function AssessmentWorkbench(){
  }
  function exportCsv(){
   if(!hasName){setNotice('Add a company name to export.');return;}
+  if(!resultCurrent){setNotice('Recalculating… export the report once the result matches your inputs.');return;}
   const rows:(string|number|null)[][]=[
    ['CREQOR - DRAFT COMPANY VALUATION REPORT','Value','Currency','Status'],
    ['Company',assessment.name,'','User-entered identity'],
@@ -219,6 +222,7 @@ export default function AssessmentWorkbench(){
  }
  function print(){
   if(!hasName){setNotice('Enter the company name to generate a report.');setActiveTab('company');return;}
+  if(!resultCurrent){setNotice('Recalculating… print the report once the result matches your inputs.');return;}
   setActiveTab('report');setNotice('Use your browser Print dialogue to save a PDF report.');
   requestAnimationFrame(()=>requestAnimationFrame(()=>window.print()));
  }
@@ -241,9 +245,10 @@ export default function AssessmentWorkbench(){
     </div>
     <div className="wk-toolbar-end">
      <button type="button" onClick={exportJson} className="wk-button wk-outline">Export JSON</button>
-     <button type="button" onClick={exportCsv} className="wk-button wk-outline">Export CSV</button>
+     <RecalcHint current={resultCurrent}/>
+     <button type="button" onClick={exportCsv} className="wk-button wk-outline" disabled={!resultCurrent}>Export CSV</button>
      <button type="button" onClick={()=>fileInput.current?.click()} className="wk-button wk-outline">Import JSON</button>
-     <button type="button" onClick={print} className="wk-button wk-outline">Print / PDF</button>
+     <button type="button" onClick={print} className="wk-button wk-outline" disabled={!resultCurrent}>Print / PDF</button>
      {saved.some(x=>x.id===assessment.id)&&<button type="button" onClick={deleteSaved} className="wk-button wk-danger">Delete</button>}
      <input ref={fileInput} type="file" hidden accept="application/json,.json" aria-label="Import company assessment JSON" onChange={e=>void importJson(e.target.files?.[0])}/>
     </div>
@@ -334,7 +339,7 @@ export default function AssessmentWorkbench(){
       <div className="wk-report-section"><h3>Company intelligence score — analyst draft</h3><p>{results.ratingDraft===null?'Not calculated; missing one or more category assessments.':results.ratingDraft.toFixed(1)+'/100 (user-entered weighted category scoring; NOT ISSUED as a verified company rating).'}</p><p className="wk-muted">An independent Data Confidence Score cannot be issued by this local research draft.</p></div>
       <div className="wk-report-section"><h3>Analyst observations</h3><p className="wk-notes">{assessment.analystNotes||'No analyst observations recorded.'}</p><label className="wk-field wk-no-print"><span>Enter report commentary (unverified)</span><textarea maxLength={5000} value={assessment.analystNotes} onChange={e=>updateTop('analystNotes',e.target.value)} rows={5}/></label></div>
       <div className="wk-report-bottom">Method: CREQOR deterministic assessment engine v1 · Compiled from manually entered data · Draft only · {new Date().toISOString().slice(0,10)}</div>
-      <div className="wk-panel-actions wk-no-print"><button className="wk-button wk-outline" onClick={()=>setActiveTab('rating')}>← Score draft</button><button className="wk-button wk-primary" onClick={save}>Save assessment</button><button className="wk-button wk-outline" onClick={print}>Print / save PDF</button><button className="wk-button wk-outline" onClick={exportJson}>Export JSON</button></div>
+      <div className="wk-panel-actions wk-no-print"><button className="wk-button wk-outline" onClick={()=>setActiveTab('rating')}>← Score draft</button><button className="wk-button wk-primary" onClick={save}>Save assessment</button><RecalcHint current={resultCurrent}/><button className="wk-button wk-outline" onClick={print} disabled={!resultCurrent}>Print / save PDF</button><button className="wk-button wk-outline" onClick={exportJson}>Export JSON</button></div>
     </section>}
    </div>
    <aside className="wk-side wk-no-print"><span className="wk-label">ASSESSMENT READINESS</span>
